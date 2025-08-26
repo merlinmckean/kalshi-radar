@@ -1,115 +1,47 @@
+// components/RippleScanner.tsx
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  searchMarkets,
-  getPriceHistoryFlexible,
-  type AdjMarket,
-} from "@/lib/adjacent-client";
-import { pctMove, corr, rippleResidual, type RippleSignal } from "@/lib/ripples";
 
-async function findFirstWithHistory(query: string) {
-  // pull a few candidates and return the first that has real bars
-  const candidates: AdjMarket[] = await searchMarkets(query, { limit: 6 });
-  for (const m of candidates) {
-    const { idTried, series } = await getPriceHistoryFlexible(m, {
-      interval: "15m",
-      limit: 48, // ~12h at 15m bars
-    });
-    if (series.length > 0) {
-      return { market: m, idUsed: idTried, series };
-    }
-  }
-  return null;
-}
-
-export default function RippleScanner() {
-  const [signals, setSignals] = useState<RippleSignal[]>([]);
-  const [loading, setLoading] = useState(true);
+export default function RippleScanner({
+  ticker = "KXCPICOREYOY-25MAR-T3.0", // ✅ default fallback
+  interval = "15m",
+  limit = 48,
+}: {
+  ticker?: string;
+  interval?: string;
+  limit?: number;
+}) {
+  const [data, setData] = useState<any[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!ticker) return;
     (async () => {
       try {
-        // Auto-discover a CPI-like market and a Fed-rate-like market
-        const driver = await findFirstWithHistory("cpi");        // A
-        const target = await findFirstWithHistory("fed rate");   // B
-
-        if (!driver || !target) {
-          setError("Could not find CPI or Fed markets with history");
-          return;
-        }
-
-        const dA = pctMove(driver.series, 8);
-        const dB = pctMove(target.series, 8);
-        const rho = corr(driver.series, target.series);
-
-        if (dA == null || dB == null || rho == null) {
-          setError("Insufficient bars to compute signal");
-          return;
-        }
-
-        const resid = rippleResidual(dA, dB, rho);
-        if (resid == null) {
-          setError("Residual undefined");
-          return;
-        }
-
-        // One-row demo signal
-        setSignals([
-          {
-            driverId: driver.market.question ?? driver.market.market_id,
-            targetId: target.market.question ?? target.market.market_id,
-            rho,
-            dA,
-            dB,
-            residual: resid,
-          },
-        ]);
+        const qs = new URLSearchParams({
+          ticker,
+          interval,
+          limit: String(limit),
+        });
+        const res = await fetch(`/api/adjacent/price-history?${qs}`, { cache: "no-store" });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error ?? `HTTP ${res.status}`);
+        setData(json);
       } catch (e: any) {
-        console.error("RippleScanner error", e);
-        setError(e?.message ?? "Unknown error");
-      } finally {
-        setLoading(false);
+        setError(e?.message ?? "Failed to fetch");
       }
     })();
-  }, []);
+  }, [ticker, interval, limit]);
+
+  if (!ticker) return <div className="text-gray-500 text-sm">No ticker provided</div>;
+  if (error) return <div className="text-red-600 text-sm">{error}</div>;
+  if (!data) return <div className="text-gray-500 text-sm">Loading…</div>;
 
   return (
     <div>
-      <h2 className="font-bold mb-2">Ripple Radar: potential laggards</h2>
-
-      {loading && <div className="text-sm text-gray-500">loading…</div>}
-      {error && <div className="text-sm text-red-600">{error}</div>}
-
-      {signals.length > 0 && !error && (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b">
-              <th>Driver (A)</th>
-              <th>Target (B)</th>
-              <th>ρ</th>
-              <th>ΔA</th>
-              <th>ΔB</th>
-              <th>Residual</th>
-            </tr>
-          </thead>
-          <tbody>
-            {signals.map((s, i) => (
-              <tr key={i} className="border-b last:border-none">
-                <td>{s.driverId}</td>
-                <td>{s.targetId}</td>
-                <td>{s.rho.toFixed(2)}</td>
-                <td>{(s.dA * 100).toFixed(1)}%</td>
-                <td>{(s.dB * 100).toFixed(1)}%</td>
-                <td className={s.residual > 0 ? "text-green-600" : "text-red-600"}>
-                  {(s.residual * 100).toFixed(1)}%
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <h2 className="font-semibold">Ripple Scanner ({ticker})</h2>
+      <pre className="text-xs whitespace-pre-wrap">{JSON.stringify(data, null, 2)}</pre>
     </div>
   );
 }

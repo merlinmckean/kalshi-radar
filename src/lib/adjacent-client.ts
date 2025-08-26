@@ -76,12 +76,11 @@ export async function getPriceHistory(
     opts?: { interval?: string; limit?: number }
   ): Promise<PricePoint[]> {
     const params = new URLSearchParams();
-    params.set("endpoint", "/api/trade/price-history");
-    params.set("market_id", marketId);
+    params.set("ticker", marketId);
     if (opts?.interval) params.set("interval", opts.interval);
     if (opts?.limit) params.set("limit", String(opts.limit));
   
-    const res = await fetch(`${LOCAL}?${params}`);
+    const res = await fetch(`/api/adjacent/price-history?${params}`);
     const text = await res.text(); // grab raw body
     if (!res.ok) {
       console.error("getPriceHistory upstream error:", res.status, text);
@@ -155,12 +154,11 @@ export async function getPriceHistoryFlexible(
     opts?: { interval?: string; limit?: number }
   ) {
     const params = new URLSearchParams();
-    params.set("endpoint", "/api/trade/price-history");
-    params.set("market_id", id);
+    params.set("ticker", id);
     if (opts?.interval) params.set("interval", opts.interval);
     if (opts?.limit) params.set("limit", String(opts.limit));
   
-    const res = await fetch(`${LOCAL}?${params}`);
+    const res = await fetch(`/api/adjacent/price-history?${params}`);
     const text = await res.text();
     if (!res.ok) {
       // surface info to console but don't explode callers that want to try the next id
